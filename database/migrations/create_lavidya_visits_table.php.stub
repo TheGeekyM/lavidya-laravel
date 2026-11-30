@@ -1,0 +1,29 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/** Visits each Lavidya link (?ref=mk-…) brought, one row per ref and day (lavidya/laravel). */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        if (Schema::hasTable('lavidya_visits')) {
+            return;
+        }
+        Schema::create('lavidya_visits', function (Blueprint $table) {
+            $table->id();
+            $table->string('ref', 64);
+            $table->date('day');
+            $table->unsignedInteger('visits')->default(0);
+            $table->unique(['ref', 'day']);
+            $table->index('day');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('lavidya_visits');
+    }
+};
