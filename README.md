@@ -115,4 +115,5 @@ Revenue is in the currency's minor unit (the amount × 100, as an integer). The 
 - **The total must be a column on the orders table.** If the total lives in another table, such as order lines or payments, store the order's total on the order. Joining order lines in `scope` would count an order once per line.
 - **Cookie-based.** A ref is kept only by the browser that clicked the link. If the shopper clicks on a phone and buys on a laptop, the order isn't tagged.
 - **Statuses are compared as text** with `LOWER()`. With an integer status column, set `status_column` to `null` and use `scope` to filter instead.
+- **Page caches.** A page opened with a Lavidya ref (`?ref=mk-…`) is sent with `Cache-Control: no-store` (and `X-LiteSpeed-Cache-Control: no-cache`), for bots too, so a page cache never hands a cookie-less copy (say, a link preview's) to the shoppers who click next. Other pages are left as they are.
 - **Route caching.** The feed route is registered when the routes aren't cached. Run `php artisan route:cache` again after changing `feed_path`.

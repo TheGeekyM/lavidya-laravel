@@ -73,7 +73,9 @@ class LavidyaTest extends TestCase
 
         // a bot and a link preview are not counted
         $this->withHeader('User-Agent', 'Mozilla/5.0 (compatible; Googlebot/2.1)')->get('/lavidya-test-landing?ref=mk-bot')->assertCookieMissing('lavidya_ref');
-        $this->withHeader('User-Agent', 'facebookexternalhit/1.1')->get('/lavidya-test-landing?ref=mk-bot')->assertCookieMissing('lavidya_ref');
+        $this->withHeader('User-Agent', 'facebookexternalhit/1.1')->get('/lavidya-test-landing?ref=mk-bot')->assertCookieMissing('lavidya_ref')
+            ->assertHeader('X-LiteSpeed-Cache-Control', 'no-cache'); // a link preview's copy is never cached for the shoppers who click next
+        $this->assertStringContainsString('no-store', $this->withHeader('User-Agent', self::UA)->get('/lavidya-test-landing?ref=mk-abc123-ig')->headers->get('Cache-Control'));
         $this->assertSame(0, DB::table('lavidya_visits')->where('ref', 'mk-bot')->count());
 
         // orders: tagged (stamped from the cookie), cancelled (not counted), untagged (only in the whole-shop rows)

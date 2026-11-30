@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Keeps the ref a visitor came with (?ref=mk-… or utm_campaign=mk-…) in a cookie for `cookie_days`
  * (the last link clicked wins) and counts one visit per ref, visitor and day. Bots, link previews,
- * prefetches and anything but GET are left alone.
+ * prefetches and anything but GET get no cookie and no visit. A page opened with a ref is never cached.
  */
 class CaptureRef
 {
@@ -22,15 +22,20 @@ class CaptureRef
 
     public function handle(Request $request, Closure $next): Response
     {
-        $ref = $request->isMethod('GET') && ! $this->isBot($request)
-            ? Lavidya::tag($request->query('ref')) ?? Lavidya::tag($request->query('utm_campaign'))
-            : null;
+        $tagged = $request->isMethod('GET') ? Lavidya::tag($request->query('ref')) ?? Lavidya::tag($request->query('utm_campaign')) : null;
+        $ref = $tagged !== null && ! $this->isBot($request) ? $tagged : null;
         if ($ref !== null) {
             $request->attributes->set(Lavidya::ATTRIBUTE, $ref); // an order placed on this very request gets it too
         }
 
         $response = $next($request);
 
+        if ($tagged !== null) {
+            // never cached, for bots too: a page cache keyed on the address (LiteSpeed, Varnish, a CDN) would otherwise keep a
+            // copy without the cookie (a link preview's, made when the post went out) and hand it to the shoppers who click next
+            $response->headers->set('Cache-Control', 'no-store, private');
+            $response->headers->set('X-LiteSpeed-Cache-Control', 'no-cache');
+        }
         if ($ref !== null) {
             $response->headers->setCookie($this->cookie(config('lavidya.cookie', 'lavidya_ref'), $ref, now()->addDays((int) config('lavidya.cookie_days', 7))));
             $this->countOnce($request, $response, $ref);
