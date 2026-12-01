@@ -68,7 +68,7 @@ php artisan lavidya:install       # publishes only the new migration; the others
 php artisan migrate               # adds orders.lavidya_source
 ```
 
-If you published `config/lavidya.php`, add `source_column`, `source_cookie`, `source_cookie_days` and `sources` to it, and `ai` to `heard_sources` (the package's defaults apply to the keys you don't have, but your `heard_sources` list replaces the package's). Visits are recorded as soon as the new version runs. Until the migration has run, orders get no source and the feed's source rows count visits only.
+If you published `config/lavidya.php`, add `source_column`, `source_cookie`, `source_cookie_days`, `sources` and `arrival_path` to it, and `ai` to `heard_sources` (the package's defaults apply to the keys you don't have, but your `heard_sources` list replaces the package's). Visits are recorded as soon as the new version runs. Until the migration has run, orders get no source and the feed's source rows count visits only.
 
 ### Upgrading from 1.0
 
@@ -99,6 +99,7 @@ In Lavidya, open **Settings → Store → Laravel website** and paste the **Feed
 | `source_column` | `lavidya_source` | The order column that holds where its shopper first came from (added by the package's migration). |
 | `source_cookie` / `source_cookie_days` | `lavidya_src` / `30` | The cookie that keeps the first source, and for how long (`LAVIDYA_SOURCE_COOKIE_DAYS`). |
 | `sources` | Google, Bing, the AI assistants and the social apps | Host patterns and the source each means, checked in order. See [Where visitors come from](#where-visitors-come-from). |
+| `arrival_path` | `lavidya/arrival` | Where a cached page reports where its visitor came from (`LAVIDYA_ARRIVAL_PATH`). See [Cached pages and single-page storefronts](#cached-pages-and-single-page-storefronts). |
 | `status_column` | `status` | Set it to `null` to count every order. |
 | `counted_statuses` | `[]` | If not empty, only these statuses count. |
 | `not_counted_statuses` | cancelled, canceled, refunded, failed, returned, rejected | Used when `counted_statuses` is empty. Matched case-insensitively. An order with no status counts. |
@@ -141,9 +142,25 @@ The sources are `google`, `google-ads`, `bing`, `chatgpt`, `gemini`, `perplexity
 - **First touch.** The source is kept in the `lavidya_src` cookie for 30 days, only when the visitor has none yet. A later visit, from anywhere, never replaces it. Like the ref cookie, it is not encrypted, so API routes can read it.
 - **Visits.** One visit per source, visitor and day is counted in `lavidya_visits`, as ref `from:<source>`. A visit with a ref is its post's alone: it records no source.
 - **Only page visits count.** The request must be a GET that a browser navigated to, and the answer must be an HTML page. Bots, link previews, prefetches, scripts' requests (XHR, fetch, Livewire, Inertia), redirects, files and JSON are left out.
-- **Never on a page a shared cache keeps.** A page sent with `Cache-Control: public` or `s-maxage` (or `X-LiteSpeed-Cache-Control: public`) gets no source cookie and counts no visit, because a CDN or page cache would hand its cookie to every visitor it answers.
+- **Never on a page a shared cache keeps.** A page sent with `Cache-Control: public` or `s-maxage` (or `X-LiteSpeed-Cache-Control: public`) gets no source cookie and counts no visit, because a CDN or page cache would hand its cookie to every visitor it answers. Such a page tells it itself (see [Cached pages and single-page storefronts](#cached-pages-and-single-page-storefronts)).
 - **Orders.** `TracksLavidyaRef` keeps the source on a new order (`lavidya_source`) when the order has no ref. An order with a ref is its post's. A source you set yourself wins, and is checked the same way.
 - **Your own sources.** Add a host pattern to `sources`, for example `'news.example.org' => 'newsletter'`. A source name is lower case letters, digits, `_` or `-`, and `utm_source=newsletter` then matches it too. A pattern matches the host and its subdomains. A pattern ending in `.*` matches any domain ending, with or without `www.`, but no other subdomain, so `google.*` matches `www.google.co.uk` but not `mail.google.com`.
+
+### Cached pages and single-page storefronts
+
+When the shop's pages are publicly cached, PHP never sees most visits, and the cached copy can't carry a cookie. The page then reports its own arrival: once per full page load (not on every route change of a single-page app), it posts its address and `document.referrer` to `/lavidya/arrival`, with the cookies:
+
+```js
+fetch('/lavidya/arrival', {
+  method: 'POST',
+  credentials: 'same-origin',
+  keepalive: true,
+  headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+  body: JSON.stringify({ url: location.href, referrer: document.referrer }),
+}).catch(() => {})
+```
+
+The same rules apply: a page with a Lavidya ref is left to the middleware, a link from the site itself is no arrival, the first source is kept, and each is counted once a day. It always answers 204 (`no-store`). It is outside the `web` group (no session or CSRF), limited to 300 requests a minute per address, and its path is `arrival_path` (`LAVIDYA_ARRIVAL_PATH`). A page that isn't publicly cached doesn't need it.
 
 ## Verify
 
@@ -187,15 +204,15 @@ Revenue is in the currency's minor unit (the amount × 100, as an integer). The 
 - **The total must be a column on the orders table.** If the total lives in another table, such as order lines or payments, store the order's total on the order. Joining order lines in `scope` would count an order once per line.
 - **Cookie-based.** A ref or a source is kept only by the browser that clicked the link. If the shopper clicks on a phone and buys on a laptop, the order isn't tagged.
 - **Sources follow the browser's Referer.** Many apps and sites send none, or only their domain, so some visits from them count as `direct`. Instagram's links carry `fbclid`, so they count as `facebook`. A page that sends shoppers back, such as a payment page or a "Sign in with Google" screen, counts as a visit from that site (`other`), but the source the shopper first came with is kept.
-- **Shared caches.** A page sent as publicly cacheable records no source (see above), and neither does a copy served from a cache that never reaches PHP (LiteSpeed, Varnish, a CDN).
+- **Shared caches.** A page sent as publicly cacheable records no source, and neither does a copy served from a cache that never reaches PHP (LiteSpeed, Varnish, a CDN), unless the page reports it itself ([Cached pages and single-page storefronts](#cached-pages-and-single-page-storefronts)).
 - **Statuses are compared as text** with `LOWER()`. With an integer status column, set `status_column` to `null` and use `scope` to filter instead.
 - **Page caches.** A page opened with a Lavidya ref (`?ref=mk-…`) is sent with `Cache-Control: no-store` (and `X-LiteSpeed-Cache-Control: no-cache`), for bots too, so a page cache never hands a cookie-less copy (say, a link preview's) to the shoppers who click next. Other pages are left as they are.
-- **Route caching.** The feed route is registered when the routes aren't cached. Run `php artisan route:cache` again after changing `feed_path`.
+- **Route caching.** The feed and arrival routes are registered when the routes aren't cached. Run `php artisan route:cache` again after changing `feed_path` or `arrival_path`.
 - **Heard answers are self-reported.** Shoppers pick from a short list, and many skip it. The feed only reports answers on orders without a ref, and without a source other than `direct`.
 
 ## Versions
 
-- **1.2.0:** where visitors come from. On a page visit without a ref, the middleware records the source (an ad's click id, `utm_source` or the Referer: Google search, Google Ads, Bing, ChatGPT, Gemini, Perplexity, Copilot, Claude, Facebook, Instagram, TikTok, YouTube, other or direct). It keeps the first source in the `lavidya_src` cookie for 30 days and counts one visit per source, visitor and day (`from:<source>` in `lavidya_visits`). `TracksLavidyaRef` keeps the source on orders without a ref (the `lavidya_source` column, a new migration; `source_column`, `source_cookie`, `source_cookie_days` and `sources`). The feed adds `all:from:<source>:YYYY-MM` rows. The heard rows leave out orders with a source other than `direct`. The checkout field adds the answer "ChatGPT, Gemini or another AI assistant" (`ai`). `lavidya:check` shows the new column. See [Upgrading from 1.1](#upgrading-from-11).
+- **1.2.0:** where visitors come from. On a page visit without a ref, the middleware records the source (an ad's click id, `utm_source` or the Referer: Google search, Google Ads, Bing, ChatGPT, Gemini, Perplexity, Copilot, Claude, Facebook, Instagram, TikTok, YouTube, other or direct). It keeps the first source in the `lavidya_src` cookie for 30 days and counts one visit per source, visitor and day (`from:<source>` in `lavidya_visits`). `TracksLavidyaRef` keeps the source on orders without a ref (the `lavidya_source` column, a new migration; `source_column`, `source_cookie`, `source_cookie_days` and `sources`). The feed adds `all:from:<source>:YYYY-MM` rows. The heard rows leave out orders with a source other than `direct`. A publicly cached page gets no source cookie; it reports its visitor's arrival with `POST /lavidya/arrival` instead. The checkout field adds the answer "ChatGPT, Gemini or another AI assistant" (`ai`). `lavidya:check` shows the new column. See [Upgrading from 1.1](#upgrading-from-11).
 - **1.1.0:** "How did you hear about us?" at checkout. The `<x-lavidya::heard />` field (English and Arabic), the `lavidya_heard` order column (a new migration; `heard_column` and `heard_sources`), the answer kept by `TracksLavidyaRef`, and `all:heard:<source>:YYYY-MM` rows in the feed for untagged orders. `lavidya:check` shows the new column. The package test sets its own `total_scale` and runs ahead of an app's catch-all route. See [Upgrading from 1.0](#upgrading-from-10).
 - **1.0.1:** a page opened with a Lavidya ref is never cached (`Cache-Control: no-store`, `X-LiteSpeed-Cache-Control: no-cache`).
 - **1.0.0:** first release. The ref cookie and visit counting, `TracksLavidyaRef`, the results feed, `lavidya:install` and `lavidya:check`.

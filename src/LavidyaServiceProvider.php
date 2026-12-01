@@ -7,6 +7,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
+use Lavidya\Laravel\Http\ArrivalController;
 use Lavidya\Laravel\Http\CaptureRef;
 use Lavidya\Laravel\Http\FeedController;
 
@@ -46,6 +47,10 @@ class LavidyaServiceProvider extends ServiceProvider
             $router->get(trim((string) config('lavidya.feed_path', 'lavidya/results'), '/'), FeedController::class)
                 ->middleware(ThrottleRequests::class.':60,1')
                 ->name('lavidya.feed');
+            // where a visitor came from, told by a page a shared cache keeps (or a single-page storefront): no session or CSRF either
+            $router->post(trim((string) config('lavidya.arrival_path', 'lavidya/arrival'), '/'), ArrivalController::class)
+                ->middleware(ThrottleRequests::class.':300,1')
+                ->name('lavidya.arrival');
         }
 
         if ($this->app->runningInConsole()) {

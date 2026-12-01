@@ -58,6 +58,14 @@ return [
     'source_cookie_days' => (int) env('LAVIDYA_SOURCE_COOKIE_DAYS', 30),
 
     /*
+    | A page a shared cache keeps (Cache-Control public or s-maxage) can't carry a visitor's cookie, so the
+    | middleware records no source on it. Such a page (or a single-page storefront) tells it itself: once
+    | per full page load, POST { url: location.href, referrer: document.referrer } to APP_URL/<arrival_path>
+    | with the cookies (fetch's credentials: 'same-origin'). Same rules as the middleware; always 204.
+    */
+    'arrival_path' => env('LAVIDYA_ARRIVAL_PATH', 'lavidya/arrival'),
+
+    /*
     | Host patterns → source, checked in this order against the Referer's host and a host-like utm_source
     | (utm_source=chatgpt.com). A pattern matches the host and its subdomains (facebook.com: m.facebook.com,
     | l.facebook.com); one ending in .* matches any domain ending, with or without www. but no other

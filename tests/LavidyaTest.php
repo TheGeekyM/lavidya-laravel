@@ -294,6 +294,33 @@ class LavidyaTest extends TestCase
         $this->assertSame(1, $this->visitsFrom('youtube'));
     }
 
+    public function test_a_cached_page_tells_where_its_visitor_came_from(): void
+    {
+        $this->withHeader('User-Agent', self::UA)->withCredentials();
+        $today = now()->toDateString();
+        $arrive = fn (string $path, string $referrer = '') => $this->postJson('/lavidya/arrival', ['url' => url($path), 'referrer' => $referrer])->assertNoContent();
+
+        // the page's address and its document.referrer, by the middleware's rules: first source kept, counted once a day
+        $this->assertStringContainsString('no-store', $arrive('/shop?utm_source=chatgpt.com')->assertPlainCookie('lavidya_src', 'chatgpt')->headers->get('Cache-Control'));
+        $this->assertSame(1, $this->visitsFrom('chatgpt'));
+        $this->withUnencryptedCookies(['lavidya_src' => 'chatgpt', 'lavidya_seen' => "{$today}|from:chatgpt"]);
+        $arrive('/shop?utm_source=chatgpt.com')->assertCookieMissing('lavidya_src');
+        $arrive('/', 'https://www.google.com/')->assertCookieMissing('lavidya_src');
+        $arrive('/', 'https://gemini.google.com/app')->assertCookieMissing('lavidya_src');
+        $this->assertSame([1, 1, 1], [$this->visitsFrom('chatgpt'), $this->visitsFrom('google'), $this->visitsFrom('gemini')]);
+        $this->unencryptedCookies = [];
+        $arrive('/', '')->assertPlainCookie('lavidya_src', 'direct');
+        $arrive('/?gclid=abc')->assertPlainCookie('lavidya_src', 'google-ads');
+
+        // no arrival: a link from the site itself, a post's link (the middleware counted it), a bot, nothing sent
+        $arrive('/shop', url('/'))->assertCookieMissing('lavidya_src');
+        $arrive('/shop?ref=mk-abc123-ig', 'https://l.instagram.com/')->assertCookieMissing('lavidya_src');
+        $this->postJson('/lavidya/arrival', ['url' => url('/'), 'referrer' => 'https://www.youtube.com/'], ['User-Agent' => 'Mozilla/5.0 (compatible; Googlebot/2.1)'])->assertNoContent()->assertCookieMissing('lavidya_src');
+        $this->postJson('/lavidya/arrival', [])->assertNoContent()->assertCookieMissing('lavidya_src');
+        $this->assertSame([0, 0], [$this->visitsFrom('instagram'), $this->visitsFrom('youtube')]);
+        $this->assertSame(0, (int) DB::table('lavidya_visits')->where('ref', 'mk-abc123-ig')->count());
+    }
+
     public function test_the_source_is_stamped_on_orders_without_a_ref_and_reported(): void
     {
         $this->withHeader('User-Agent', self::UA);
