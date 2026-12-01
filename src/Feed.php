@@ -11,6 +11,8 @@ use RuntimeException;
  * Lavidya's results feed, with aggregate SQL only:
  * - one row per ref (last 400 days): its visits and its counted orders and revenue;
  * - one row per month for the whole shop, every counted order tagged or not ('all:YYYY-MM', last 13 months);
+ * - for the same months, one row per "How did you hear about us?" answer, counting the counted orders with
+ *   that answer and no ref ('all:heard:<source>:YYYY-MM'; months with none are left out);
  * - one all-time row ('all').
  * Revenue is in the currency's minor unit (total × total_scale, rounded).
  */
@@ -57,13 +59,32 @@ class Feed
         }
 
         // whole shop, month by month on the shop's clock (13 bounded queries: portable across drivers)
+        $heardColumn = $order->qualifyColumn(config('lavidya.heard_column', 'lavidya_heard'));
+        $sources = Lavidya::hasHeardColumn($order) ? Lavidya::heardSources() : []; // none until the 1.1 migration has run
+        $heard = [];
         $start = now()->startOfMonth()->subMonthsNoOverflow(self::MONTHS - 1);
         for ($i = 0; $i < self::MONTHS; $i++) {
             $end = $start->copy()->addMonthNoOverflow();
+            $month = $start->format('Y-m');
             $row = $this->counted()->where($created, '>=', $start)->where($created, '<', $end)->selectRaw($this->totals())->first();
-            $rows[] = ['ref' => 'all:'.$start->format('Y-m'), ...$this->sum(null, 0, $row)];
+            $rows[] = ['ref' => 'all:'.$month, ...$this->sum(null, 0, $row)];
+
+            // the month's untagged orders by their "How did you hear about us?" answer: a tagged order is its post's already
+            if ($sources) {
+                $byAnswer = $this->counted()->where($created, '>=', $start)->where($created, '<', $end)
+                    ->whereNull($refColumn)->whereIn($heardColumn, $sources)
+                    ->select([$heardColumn.' as lavidya_heard_key'])->selectRaw($this->totals())
+                    ->groupBy($heardColumn)
+                    ->get()->keyBy('lavidya_heard_key');
+                foreach ($sources as $source) {
+                    if (($answer = $byAnswer[$source] ?? null) && (int) $answer->lavidya_orders > 0) {
+                        $heard[] = ['ref' => "all:heard:{$source}:{$month}", ...$this->sum(null, 0, $answer)];
+                    }
+                }
+            }
             $start = $end;
         }
+        array_push($rows, ...$heard);
 
         $rows[] = ['ref' => 'all', ...$this->sum(null, 0, $this->counted()->selectRaw($this->totals())->first())];
 

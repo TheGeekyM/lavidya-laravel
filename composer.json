@@ -1,6 +1,6 @@
 {
     "name": "lavidya/laravel",
-    "description": "Connect a Laravel shop to Lavidya: remembers which post brought each visitor (?ref=mk-…), stamps it on the order, and answers Lavidya's results feed.",
+    "description": "Connect a Laravel shop to Lavidya: remembers which post brought each visitor (?ref=mk-…), stamps it on the order, asks \"How did you hear about us?\" at checkout, and answers Lavidya's results feed.",
     "type": "library",
     "license": "MIT",
     "keywords": [
@@ -14,7 +14,8 @@
         "php": "^8.2",
         "illuminate/database": "^11.0|^12.0|^13.0",
         "illuminate/http": "^11.0|^12.0|^13.0",
-        "illuminate/support": "^11.0|^12.0|^13.0"
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "illuminate/view": "^11.0|^12.0|^13.0"
     },
     "autoload": {
         "psr-4": {

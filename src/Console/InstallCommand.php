@@ -47,7 +47,8 @@ class InstallCommand extends Command
         $this->line('  Next:');
         $this->line('   1. Add <options=bold>use \Lavidya\Laravel\TracksLavidyaRef;</> to your Order model (or fill '.config('lavidya.ref_column', 'lavidya_ref').' with Lavidya::ref() yourself).');
         $this->line('   2. Check the order columns and statuses in config/lavidya.php.');
-        $this->line('   3. Run <options=bold>php artisan migrate</>, then <options=bold>php artisan lavidya:check</>.');
+        $this->line('   3. Optional: add <options=bold><x-lavidya::heard /></> to the checkout form ("How did you hear about us?").');
+        $this->line('   4. Run <options=bold>php artisan migrate</>, then <options=bold>php artisan lavidya:check</>.');
         if (str_starts_with($url, 'http://localhost') || str_contains($url, '127.0.0.1')) {
             $this->components->warn('APP_URL is local: Lavidya needs the public address of the site (set APP_URL, or paste the public URL + /'.trim((string) config('lavidya.feed_path'), '/').').');
         }

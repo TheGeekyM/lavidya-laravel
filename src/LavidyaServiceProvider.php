@@ -13,7 +13,7 @@ use Lavidya\Laravel\Http\FeedController;
 class LavidyaServiceProvider extends ServiceProvider
 {
     /** The package's migrations, published under database/migrations with a timestamp. */
-    public const MIGRATIONS = ['create_lavidya_visits_table', 'add_lavidya_ref_to_orders_table'];
+    public const MIGRATIONS = ['create_lavidya_visits_table', 'add_lavidya_ref_to_orders_table', 'add_lavidya_heard_to_orders_table'];
 
     public function register(): void
     {
@@ -25,6 +25,10 @@ class LavidyaServiceProvider extends ServiceProvider
         // the ref cookie holds nothing secret and is checked against the tag pattern on every read; left
         // unencrypted, API routes (no EncryptCookies) and the storefront's JS can read it as well
         EncryptCookies::except([config('lavidya.cookie', 'lavidya_ref'), CaptureRef::SEEN_COOKIE]);
+
+        // <x-lavidya::heard /> (resources/views/components/heard.blade.php) and its labels (lavidya::heard.*)
+        $this->loadViewsFrom(__DIR__.'/../resources/views', 'lavidya');
+        $this->loadTranslationsFrom(__DIR__.'/../lang', 'lavidya');
 
         $router->aliasMiddleware('lavidya.ref', CaptureRef::class);
         if (config('lavidya.capture', true)) {
@@ -51,6 +55,8 @@ class LavidyaServiceProvider extends ServiceProvider
                 $migrations[__DIR__."/../database/migrations/{$name}.php.stub"] = database_path('migrations/'.date('Y_m_d_His', time() + $i)."_{$name}.php");
             }
             $this->publishes($migrations, 'lavidya-migrations');
+            $this->publishes([__DIR__.'/../resources/views' => resource_path('views/vendor/lavidya')], 'lavidya-views');
+            $this->publishes([__DIR__.'/../lang' => $this->app->langPath('vendor/lavidya')], 'lavidya-lang');
 
             $this->commands([Console\InstallCommand::class, Console\CheckCommand::class]);
         }

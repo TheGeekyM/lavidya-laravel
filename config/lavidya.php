@@ -35,6 +35,15 @@ return [
     'created_column' => 'created_at',
 
     /*
+    | "How did you hear about us?": the checkout's optional answer (<x-lavidya::heard />, field
+    | lavidya_heard), kept on the order in `heard_column` (added by the package's migration). Only these
+    | answers are kept (lower case letters, digits, _ and -); anything else is stored as null. The feed
+    | reports, per month, the counted orders without a ref by answer (all:heard:<source>:YYYY-MM).
+    */
+    'heard_column' => 'lavidya_heard',
+    'heard_sources' => ['facebook', 'instagram', 'tiktok', 'youtube', 'google', 'friend', 'other'],
+
+    /*
     | Which orders count as sales. With a status column, either list the statuses that count
     | (counted_statuses), or leave that empty and list those that don't (not_counted_statuses).
     | Matched case-insensitively; an order with no status counts unless counted_statuses is set.

@@ -32,6 +32,7 @@ class CheckCommand extends Command
         $order = new $model;
         $hasRef = Lavidya::hasRefColumn($order);
         $this->components->twoColumnDetail("Column {$order->getTable()}.".config('lavidya.ref_column'), $hasRef ? 'ok' : '<fg=red>missing: run php artisan migrate</>');
+        $this->components->twoColumnDetail("Column {$order->getTable()}.".config('lavidya.heard_column', 'lavidya_heard'), Lavidya::hasHeardColumn($order) ? 'ok' : '<fg=yellow>missing: run php artisan lavidya:install, then migrate (no heard rows until then)</>');
         $this->components->twoColumnDetail('Order model uses TracksLavidyaRef', in_array(\Lavidya\Laravel\TracksLavidyaRef::class, class_uses_recursive($model), true) ? 'yes' : 'no (fine if you fill the column yourself)');
         if (! $hasVisits || ! $hasRef) {
             return self::FAILURE;

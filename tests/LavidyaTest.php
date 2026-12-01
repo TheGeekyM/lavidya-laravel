@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -32,6 +33,7 @@ class LavidyaTest extends TestCase
             $t->string('status')->nullable();
             $t->decimal('total', 12, 2);
             $t->string('lavidya_ref', 64)->nullable();
+            $t->string('lavidya_heard', 32)->nullable();
             $t->timestamps();
         });
         if (! Schema::hasTable('lavidya_visits')) {
@@ -47,12 +49,23 @@ class LavidyaTest extends TestCase
             'lavidya.key' => 'test-key',
             'lavidya.order_model' => LavidyaTestOrder::class,
             'lavidya.ref_column' => 'lavidya_ref',
+            'lavidya.heard_column' => 'lavidya_heard',
+            'lavidya.heard_sources' => ['facebook', 'instagram', 'tiktok', 'youtube', 'google', 'friend', 'other'],
             'lavidya.total_column' => 'total',
+            'lavidya.total_scale' => 100,
             'lavidya.status_column' => 'status',
             'lavidya.counted_statuses' => [],
         ]);
-        Route::middleware('web')->get('/lavidya-test-landing', fn () => 'ok');
-        Route::middleware('web')->post('/lavidya-test-checkout', fn (Request $r) => LavidyaTestOrder::create($r->only('status', 'total')));
+        $mine = [
+            Route::middleware('web')->get('/lavidya-test-landing', fn () => 'ok'),
+            Route::middleware('web')->post('/lavidya-test-checkout', fn (Request $r) => LavidyaTestOrder::create($r->only('status', 'total'))),
+        ];
+        // first in line, so the app's own catch-all route (a single-page storefront's, say) can't answer them
+        $routes = new RouteCollection;
+        foreach ([...$mine, ...array_filter(Route::getRoutes()->getRoutes(), fn ($r) => ! in_array($r, $mine, true))] as $route) {
+            $routes->add($route);
+        }
+        Route::setRoutes($routes);
     }
 
     protected function tearDown(): void
@@ -93,10 +106,59 @@ class LavidyaTest extends TestCase
         $this->assertSame(2, $rows['all:'.now()->format('Y-m')]['orders']);
         $this->assertSame(29999, $rows['all:'.now()->format('Y-m')]['revenue']);
         $this->assertSame(2, $rows['all']['orders']);
-        $this->assertCount(13, $rows->keys()->filter(fn ($k) => str_starts_with($k, 'all:')));
+        $this->assertCount(13, $rows->keys()->filter(fn ($k) => preg_match('/^all:\d{4}-\d{2}$/', $k)));
 
         config(['lavidya.key' => null]);
         $this->getJson('/lavidya/results', ['Authorization' => 'Bearer test-key'])->assertNotFound();
+    }
+
+    public function test_the_heard_answer_is_asked_kept_and_reported(): void
+    {
+        // the field: an optional, labelled select in the app's language
+        app()->setLocale('en');
+        $this->blade('<x-lavidya::heard class="form-select" />')
+            ->assertSee('<label for="lavidya_heard"', false)
+            ->assertSee('<select id="lavidya_heard" name="lavidya_heard" class="form-select">', false)
+            ->assertSee('How did you hear about us?')->assertSee('<option value="">Prefer not to say</option>', false)
+            ->assertSee('<option value="instagram" >Instagram</option>', false)
+            ->assertDontSee('required');
+        app()->setLocale('ar');
+        $this->blade('<x-lavidya::heard selected="tiktok" />')->assertSee('كيف عرفت بنا؟')->assertSee('أفضّل عدم الإجابة')
+            ->assertSee('<option value="tiktok" selected>تيك توك</option>', false);
+        app()->setLocale('en');
+
+        // kept from the checkout's request, lower case; anything else is null
+        $this->post('/lavidya-test-checkout', ['status' => 'placed', 'total' => '50', 'lavidya_heard' => ' Instagram '])->assertJsonPath('lavidya_heard', 'instagram');
+        $this->post('/lavidya-test-checkout', ['status' => 'placed', 'total' => '40', 'lavidya_heard' => 'myspace'])->assertJsonPath('lavidya_heard', null);
+        $this->post('/lavidya-test-checkout', ['status' => 'placed', 'total' => '30'])->assertJsonPath('lavidya_heard', null);
+        // a tagged order keeps its answer, but its post has it in the feed already
+        $this->withUnencryptedCookies(['lavidya_ref' => 'mk-abc123-ig'])->post('/lavidya-test-checkout', ['status' => 'placed', 'total' => '20', 'lavidya_heard' => 'facebook'])
+            ->assertJsonPath('lavidya_heard', 'facebook')->assertJsonPath('lavidya_ref', 'mk-abc123-ig');
+        $this->unencryptedCookies = [];
+        // a cancelled order isn't counted
+        $this->post('/lavidya-test-checkout', ['status' => 'cancelled', 'total' => '10', 'lavidya_heard' => 'tiktok'])->assertJsonPath('lavidya_heard', 'tiktok');
+
+        // set by hand: a valid answer wins over the request's, a wrong one is null
+        $this->app->instance('request', Request::create('/checkout', 'POST', ['lavidya_heard' => 'google']));
+        $this->assertSame('friend', LavidyaTestOrder::create(['status' => 'placed', 'total' => '25.50', 'lavidya_heard' => 'Friend'])->lavidya_heard);
+        $this->app->instance('request', Request::create('/'));
+        $this->assertNull(LavidyaTestOrder::create(['status' => 'placed', 'total' => '1', 'lavidya_heard' => 'billboard'])->lavidya_heard);
+        $lastMonth = now()->startOfMonth()->subMonthNoOverflow()->addDays(3);
+        LavidyaTestOrder::create(['status' => 'placed', 'total' => '70', 'lavidya_heard' => 'google', 'created_at' => $lastMonth, 'updated_at' => $lastMonth]);
+        $later = LavidyaTestOrder::create(['status' => 'placed', 'total' => '5']);
+        $later->update(['lavidya_heard' => 'YouTube']);
+        $this->assertSame('youtube', $later->fresh()->lavidya_heard);
+
+        $rows = collect($this->getJson('/lavidya/results', ['Authorization' => 'Bearer test-key'])->assertOk()->json())->keyBy('ref');
+        $month = now()->format('Y-m');
+        $this->assertSame(['ref' => "all:heard:instagram:{$month}", 'visits' => 0, 'orders' => 1, 'revenue' => 5000], $rows["all:heard:instagram:{$month}"]);
+        $this->assertSame(['ref' => "all:heard:friend:{$month}", 'visits' => 0, 'orders' => 1, 'revenue' => 2550], $rows["all:heard:friend:{$month}"]);
+        $this->assertSame(['ref' => "all:heard:youtube:{$month}", 'visits' => 0, 'orders' => 1, 'revenue' => 500], $rows["all:heard:youtube:{$month}"]);
+        $this->assertSame(7000, $rows['all:heard:google:'.$lastMonth->format('Y-m')]['revenue']);
+        $heard = $rows->keys()->filter(fn ($k) => str_starts_with($k, 'all:heard:'))->sort()->values()->all();
+        $this->assertSame(['all:heard:friend:'.$month, 'all:heard:google:'.$lastMonth->format('Y-m'), "all:heard:instagram:{$month}", "all:heard:youtube:{$month}"], $heard); // no tagged (facebook), cancelled (tiktok) or empty rows
+        $this->assertSame(7, $rows['all:'.$month]['orders']); // the whole-shop month still counts every counted order
+        $this->assertCount(13, $rows->keys()->filter(fn ($k) => preg_match('/^all:\d{4}-\d{2}$/', $k)));
     }
 }
 
