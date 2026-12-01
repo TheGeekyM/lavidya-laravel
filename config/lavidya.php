@@ -38,10 +38,49 @@ return [
     | "How did you hear about us?": the checkout's optional answer (<x-lavidya::heard />, field
     | lavidya_heard), kept on the order in `heard_column` (added by the package's migration). Only these
     | answers are kept (lower case letters, digits, _ and -); anything else is stored as null. The feed
-    | reports, per month, the counted orders without a ref by answer (all:heard:<source>:YYYY-MM).
+    | reports, per month, the counted orders without a ref or a source other than direct by answer
+    | (all:heard:<source>:YYYY-MM).
     */
     'heard_column' => 'lavidya_heard',
-    'heard_sources' => ['facebook', 'instagram', 'tiktok', 'youtube', 'google', 'friend', 'other'],
+    'heard_sources' => ['facebook', 'instagram', 'tiktok', 'youtube', 'google', 'ai', 'friend', 'other'],
+
+    /*
+    | Where each visitor came from, on a page visit without a Lavidya ref: google, google-ads, bing,
+    | chatgpt, gemini, perplexity, copilot, claude, facebook, instagram, tiktok, youtube, other or direct.
+    | Ad click ids come first (gclid, gbraid, wbraid: google-ads; fbclid: facebook; ttclid: tiktok), then
+    | utm_source, then the Referer's host; a link from the site itself is not a new arrival. The first
+    | source is kept in `source_cookie` for `source_cookie_days` (never replaced), stamped on an order
+    | without a ref in `source_column` (added by the package's migration), and counted one visit per
+    | source, visitor and day. The feed reports both per month (all:from:<source>:YYYY-MM).
+    */
+    'source_column' => 'lavidya_source',
+    'source_cookie' => 'lavidya_src',
+    'source_cookie_days' => (int) env('LAVIDYA_SOURCE_COOKIE_DAYS', 30),
+
+    /*
+    | Host patterns → source, checked in this order against the Referer's host and a host-like utm_source
+    | (utm_source=chatgpt.com). A pattern matches the host and its subdomains (facebook.com: m.facebook.com,
+    | l.facebook.com); one ending in .* matches any domain ending, with or without www. but no other
+    | subdomain (google.*: google.com, www.google.com.eg, not mail.google.com). A host matching none is
+    | `other`. A source of your own (lower case letters, digits, _ and -) is reported like the others.
+    */
+    'sources' => [
+        'gemini.google.com' => 'gemini',
+        'bard.google.com' => 'gemini',
+        'google.*' => 'google',
+        'com.google.android.googlequicksearchbox' => 'google', // the Google app on Android
+        'bing.com' => 'bing',
+        'chatgpt.com' => 'chatgpt',
+        'chat.openai.com' => 'chatgpt',
+        'perplexity.ai' => 'perplexity',
+        'copilot.microsoft.com' => 'copilot',
+        'claude.ai' => 'claude',
+        'facebook.com' => 'facebook',
+        'instagram.com' => 'instagram',
+        'tiktok.com' => 'tiktok',
+        'youtube.com' => 'youtube',
+        'youtu.be' => 'youtube',
+    ],
 
     /*
     | Which orders count as sales. With a status column, either list the statuses that count

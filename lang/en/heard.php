@@ -11,6 +11,7 @@ return [
         'tiktok' => 'TikTok',
         'youtube' => 'YouTube',
         'google' => 'Google search',
+        'ai' => 'ChatGPT, Gemini or another AI assistant',
         'friend' => 'A friend or family member',
         'other' => 'Other',
     ],

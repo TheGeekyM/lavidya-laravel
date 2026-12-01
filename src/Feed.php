@@ -12,8 +12,11 @@ use RuntimeException;
  * - one row per ref (last 400 days): its visits and its counted orders and revenue;
  * - one row per month for the whole shop, every counted order tagged or not ('all:YYYY-MM', last 13 months);
  * - for the same months, one row per "How did you hear about us?" answer, counting the counted orders with
- *   that answer and no ref ('all:heard:<source>:YYYY-MM'; months with none are left out);
+ *   that answer, no ref and no source but direct ('all:heard:<source>:YYYY-MM'; months with none are left out);
+ * - for the same months, one row per source a visitor came from: its visits (lavidya_visits' from:<source>)
+ *   and the counted orders with that source and no ref ('all:from:<source>:YYYY-MM'; all-zero rows are left out);
  * - one all-time row ('all').
+ * A from:<source> visit is never a ref row: Lavidya takes every ref not starting with 'all' for a post's tag.
  * Revenue is in the currency's minor unit (total × total_scale, rounded).
  */
 class Feed
@@ -21,6 +24,9 @@ class Feed
     public const DAYS = 400;
 
     public const MONTHS = 13;
+
+    /** lavidya_visits' ref for the visits from a source: from:<source>. */
+    public const FROM = 'from:';
 
     /** @return list<array{ref: string, visits: int, orders: int, revenue: int}> */
     public function rows(): array
@@ -45,6 +51,7 @@ class Feed
 
         $visits = DB::table('lavidya_visits')
             ->where('day', '>=', $since->toDateString())
+            ->where('ref', 'not like', self::FROM.'%')
             ->groupBy('ref')
             ->select('ref')->selectRaw('SUM(visits) as visits')
             ->get();
@@ -61,7 +68,10 @@ class Feed
         // whole shop, month by month on the shop's clock (13 bounded queries: portable across drivers)
         $heardColumn = $order->qualifyColumn(config('lavidya.heard_column', 'lavidya_heard'));
         $sources = Lavidya::hasHeardColumn($order) ? Lavidya::heardSources() : []; // none until the 1.1 migration has run
-        $heard = [];
+        $sourceColumn = $order->qualifyColumn(config('lavidya.source_column', 'lavidya_source'));
+        $hasSource = Lavidya::hasSourceColumn($order); // orders have no source until the 1.2 migration has run
+        $arrivals = Lavidya::sources();
+        $heard = $from = [];
         $start = now()->startOfMonth()->subMonthsNoOverflow(self::MONTHS - 1);
         for ($i = 0; $i < self::MONTHS; $i++) {
             $end = $start->copy()->addMonthNoOverflow();
@@ -73,6 +83,8 @@ class Feed
             if ($sources) {
                 $byAnswer = $this->counted()->where($created, '>=', $start)->where($created, '<', $end)
                     ->whereNull($refColumn)->whereIn($heardColumn, $sources)
+                    // nor one with a source: it is that source's (all:from:…) already; direct says nothing of how they heard
+                    ->when($hasSource, fn ($q) => $q->where(fn ($q) => $q->whereNull($sourceColumn)->orWhere($sourceColumn, 'direct')))
                     ->select([$heardColumn.' as lavidya_heard_key'])->selectRaw($this->totals())
                     ->groupBy($heardColumn)
                     ->get()->keyBy('lavidya_heard_key');
@@ -82,9 +94,29 @@ class Feed
                     }
                 }
             }
+
+            // where visitors came from: the month's from:<source> visits, and its orders with that source and no ref
+            $visitsFrom = DB::table('lavidya_visits')
+                ->where('ref', 'like', self::FROM.'%')
+                ->where('day', '>=', $start->toDateString())->where('day', '<', $end->toDateString())
+                ->groupBy('ref')->select('ref')->selectRaw('SUM(visits) as visits')
+                ->get()->keyBy('ref');
+            $ordersFrom = $hasSource
+                ? $this->counted()->where($created, '>=', $start)->where($created, '<', $end)
+                    ->whereNull($refColumn)->whereIn($sourceColumn, $arrivals)
+                    ->select([$sourceColumn.' as lavidya_source_key'])->selectRaw($this->totals())
+                    ->groupBy($sourceColumn)
+                    ->get()->keyBy('lavidya_source_key')
+                : collect();
+            foreach ($arrivals as $source) {
+                $x = $this->sum(null, (int) ($visitsFrom[self::FROM.$source]->visits ?? 0), $ordersFrom[$source] ?? null);
+                if ($x['visits'] > 0 || $x['orders'] > 0 || $x['revenue'] !== 0) {
+                    $from[] = ['ref' => "all:from:{$source}:{$month}", ...$x];
+                }
+            }
             $start = $end;
         }
-        array_push($rows, ...$heard);
+        array_push($rows, ...$heard, ...$from);
 
         $rows[] = ['ref' => 'all', ...$this->sum(null, 0, $this->counted()->selectRaw($this->totals())->first())];
 

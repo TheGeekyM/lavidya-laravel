@@ -13,7 +13,7 @@ use Lavidya\Laravel\Http\FeedController;
 class LavidyaServiceProvider extends ServiceProvider
 {
     /** The package's migrations, published under database/migrations with a timestamp. */
-    public const MIGRATIONS = ['create_lavidya_visits_table', 'add_lavidya_ref_to_orders_table', 'add_lavidya_heard_to_orders_table'];
+    public const MIGRATIONS = ['create_lavidya_visits_table', 'add_lavidya_ref_to_orders_table', 'add_lavidya_heard_to_orders_table', 'add_lavidya_source_to_orders_table'];
 
     public function register(): void
     {
@@ -22,9 +22,9 @@ class LavidyaServiceProvider extends ServiceProvider
 
     public function boot(Router $router): void
     {
-        // the ref cookie holds nothing secret and is checked against the tag pattern on every read; left
-        // unencrypted, API routes (no EncryptCookies) and the storefront's JS can read it as well
-        EncryptCookies::except([config('lavidya.cookie', 'lavidya_ref'), CaptureRef::SEEN_COOKIE]);
+        // the ref and source cookies hold nothing secret and are checked (tag pattern, known sources) on every
+        // read; left unencrypted, API routes (no EncryptCookies) and the storefront's JS can read them as well
+        EncryptCookies::except([config('lavidya.cookie', 'lavidya_ref'), config('lavidya.source_cookie', 'lavidya_src'), CaptureRef::SEEN_COOKIE]);
 
         // <x-lavidya::heard /> (resources/views/components/heard.blade.php) and its labels (lavidya::heard.*)
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'lavidya');

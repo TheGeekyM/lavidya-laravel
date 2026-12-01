@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/** The shop's side of Lavidya: the ref a visitor came with, the checkout's heard answer, visit counting and the results feed. */
+/** The shop's side of Lavidya: the ref and the source a visitor came with, the checkout's heard answer, visit counting and the results feed. */
 final class Lavidya
 {
     /**
@@ -19,6 +19,18 @@ final class Lavidya
 
     /** The request attribute holding the ref captured on this very request. */
     public const ATTRIBUTE = 'lavidya_ref';
+
+    /** The request attribute holding the source first kept on this very request. */
+    public const SOURCE_ATTRIBUTE = 'lavidya_source';
+
+    /** Where a visitor can come from (config `sources` may add its own). */
+    public const SOURCES = ['google', 'google-ads', 'bing', 'chatgpt', 'gemini', 'perplexity', 'copilot', 'claude', 'facebook', 'instagram', 'tiktok', 'youtube', 'other', 'direct'];
+
+    /** Ad click ids in the query, checked first, in this order. */
+    private const CLICK_IDS = ['gclid' => 'google-ads', 'gbraid' => 'google-ads', 'wbraid' => 'google-ads', 'fbclid' => 'facebook', 'ttclid' => 'tiktok'];
+
+    /** utm_source's words, in this order (utm_source=fb, openai, ig_story…); a host-like utm_source is matched against `sources` first. */
+    private const UTM_NAMES = ['chatgpt' => 'chatgpt', 'openai' => 'chatgpt', 'gemini' => 'gemini', 'bard' => 'gemini', 'perplexity' => 'perplexity', 'copilot' => 'copilot', 'claude' => 'claude', 'google' => 'google', 'bing' => 'bing', 'facebook' => 'facebook', 'fb' => 'facebook', 'instagram' => 'instagram', 'ig' => 'instagram', 'tiktok' => 'tiktok', 'youtube' => 'youtube'];
 
     private static ?Closure $scope = null;
 
@@ -53,7 +65,119 @@ final class Lavidya
             ?? self::tag($request->cookies->get(config('lavidya.cookie', 'lavidya_ref')));
     }
 
-    /** One more visit for the ref today (one statement, so visits at the same moment all count). */
+    /**
+     * Where the visitor behind the request came from: the source first seen on this very request, else the
+     * one kept in the cookie (`source_cookie_days`). Null outside a request or when none is known.
+     */
+    public static function source(?Request $request = null): ?string
+    {
+        if (! $request && app()->bound('request')) {
+            $request = app('request');
+        }
+        if (! $request) {
+            return null;
+        }
+
+        return self::knownSource($request->attributes->get(self::SOURCE_ATTRIBUTE))
+            ?? self::knownSource($request->cookies->get(config('lavidya.source_cookie', 'lavidya_src')));
+    }
+
+    /**
+     * The sources a visitor can have: SOURCES, then any of the config's own (lower case letters, digits,
+     * _ and -, so each fits a feed ref, all:from:<source>:YYYY-MM).
+     *
+     * @return list<string>
+     */
+    public static function sources(): array
+    {
+        $sources = self::SOURCES;
+        foreach ((array) config('lavidya.sources', []) as $source) {
+            if (is_string($source) && preg_match('/^[a-z0-9_-]{1,32}$/D', $source) && ! in_array($source, $sources, true)) {
+                $sources[] = $source;
+            }
+        }
+
+        return $sources;
+    }
+
+    /** The value as one of the sources (lower case), or null when it isn't one. */
+    public static function knownSource(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+        $value = strtolower(trim($value));
+
+        return in_array($value, self::sources(), true) ? $value : null;
+    }
+
+    /**
+     * Where a page visit without a Lavidya ref came from: an ad click id, else utm_source, else the Referer's
+     * host (none: direct; one `sources` doesn't know: other). Null when the Referer is the site itself (a
+     * visitor moving between its pages is not a new arrival).
+     */
+    public static function arrival(Request $request): ?string
+    {
+        foreach (self::CLICK_IDS as $param => $source) {
+            if (filled($request->query($param))) {
+                return $source;
+            }
+        }
+
+        $utm = $request->query('utm_source');
+        if (is_string($utm) && ($utm = strtolower(trim($utm))) !== '') {
+            if ($source = self::matchHost($utm)) {
+                return $source;
+            }
+            $names = self::UTM_NAMES;
+            foreach (array_diff(self::sources(), self::SOURCES) as $source) {
+                $names[$source] ??= $source; // a source of the config's own: utm_source=<source>
+            }
+            $words = preg_split('/[^a-z0-9]+/', $utm, -1, PREG_SPLIT_NO_EMPTY);
+            foreach ($names as $name => $source) {
+                if (in_array((string) $name, $words, true)) {
+                    return $source;
+                }
+            }
+        }
+
+        $referer = trim((string) $request->headers->get('referer'));
+        if ($referer === '') {
+            return 'direct';
+        }
+        $host = strtolower(rtrim((string) parse_url($referer, PHP_URL_HOST), '.'));
+        if ($host === '') {
+            return 'direct';
+        }
+        $own = array_filter([$request->getHost(), parse_url((string) config('app.url'), PHP_URL_HOST)]);
+        $bare = fn (string $h) => preg_replace('/^www\./', '', strtolower($h));
+        if (in_array($bare($host), array_map($bare, $own), true)) {
+            return null;
+        }
+
+        return self::matchHost($host) ?? 'other';
+    }
+
+    /** The source of the first `sources` pattern the host matches, or null. */
+    private static function matchHost(string $host): ?string
+    {
+        foreach ((array) config('lavidya.sources', []) as $pattern => $source) {
+            $pattern = strtolower(trim((string) $pattern));
+            if ($pattern === '' || ! is_string($source) || ! in_array($source, self::sources(), true)) {
+                continue;
+            }
+            $regex = str_ends_with($pattern, '.*')
+                ? '/^(?:www\.)?'.preg_quote(substr($pattern, 0, -2), '/').'\.[a-z]{2,}(?:\.[a-z]{2,})?$/D'
+                : '/^(?:[a-z0-9-]+\.)*'.preg_quote($pattern, '/').'$/D';
+            if (preg_match($regex, $host)) {
+                return $source;
+            }
+        }
+
+        return null;
+    }
+
+    /** One more visit for the ref (or from:<source>) today (one statement, so visits at the same moment all count). */
     public static function countVisit(string $ref): void
     {
         $db = DB::connection();
@@ -151,6 +275,12 @@ final class Lavidya
     public static function hasHeardColumn(Model $order): bool
     {
         return self::hasColumn($order, config('lavidya.heard_column', 'lavidya_heard'));
+    }
+
+    /** Whether the order's table has the source column: false until the 1.2 migration has run. */
+    public static function hasSourceColumn(Model $order): bool
+    {
+        return self::hasColumn($order, config('lavidya.source_column', 'lavidya_source'));
     }
 
     private static function hasColumn(Model $order, string $column): bool

@@ -1,0 +1,45 @@
+<?php
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Where the order's shopper first came from (google, chatgpt, instagram, direct…; lavidya/laravel 1.2), on
+ * the table of config('lavidya.order_model'). Does nothing when the column is already there.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        [$schema, $table, $column] = $this->target();
+        if ($schema->hasColumn($table, $column)) {
+            return;
+        }
+        $schema->table($table, function (Blueprint $t) use ($column) {
+            $t->string($column, 32)->nullable();
+        });
+    }
+
+    public function down(): void
+    {
+        [$schema, $table, $column] = $this->target();
+        if (! $schema->hasColumn($table, $column)) {
+            return;
+        }
+        $schema->table($table, function (Blueprint $t) use ($column) {
+            $t->dropColumn($column);
+        });
+    }
+
+    /** @return array{0: \Illuminate\Database\Schema\Builder, 1: string, 2: string} */
+    private function target(): array
+    {
+        $class = config('lavidya.order_model', 'App\\Models\\Order');
+        /** @var Model $order */
+        $order = new $class;
+
+        return [Schema::connection($order->getConnectionName()), $order->getTable(), config('lavidya.source_column', 'lavidya_source')];
+    }
+};
