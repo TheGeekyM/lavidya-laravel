@@ -31,9 +31,10 @@ From Git (a VCS repository). Composer needs `composer.json` at the repository ro
 
 Then follow these steps.
 
-1. Require the package:
+1. Require the package. From a VCS repository (or Packagist), use the version. A path repository has no version, so use `@dev`:
    ```bash
-   composer require lavidya/laravel:^1.1
+   composer require lavidya/laravel:^1.1    # VCS repository
+   composer require lavidya/laravel:@dev    # path repository
    ```
 2. Install it. This publishes `config/lavidya.php` and three migrations, writes `LAVIDYA_KEY` to `.env`, and prints the feed URL and key:
    ```bash

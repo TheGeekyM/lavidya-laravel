@@ -141,7 +141,7 @@ final class Lavidya
         return $request ? self::heard($request->input('lavidya_heard')) : null;
     }
 
-    /** Whether the order's table has the ref column (asked once per table and process). */
+    /** Whether the order's table has the ref column (once found, remembered for the process). */
     public static function hasRefColumn(Model $order): bool
     {
         return self::hasColumn($order, config('lavidya.ref_column', 'lavidya_ref'));
@@ -156,7 +156,15 @@ final class Lavidya
     private static function hasColumn(Model $order, string $column): bool
     {
         $key = $order->getConnectionName().'|'.$order->getTable().'|'.$column;
+        if (isset(self::$hasColumn[$key])) {
+            return true;
+        }
+        // only a column found is remembered: a long-lived worker (Octane, queues) sees it once `migrate` has added it
+        $has = Schema::connection($order->getConnectionName())->hasColumn($order->getTable(), $column);
+        if ($has) {
+            self::$hasColumn[$key] = true;
+        }
 
-        return self::$hasColumn[$key] ??= Schema::connection($order->getConnectionName())->hasColumn($order->getTable(), $column);
+        return $has;
     }
 }
