@@ -24,7 +24,7 @@ final class Lavidya
     public const SOURCE_ATTRIBUTE = 'lavidya_source';
 
     /** Where a visitor can come from (config `sources` may add its own). */
-    public const SOURCES = ['google', 'google-ads', 'bing', 'chatgpt', 'gemini', 'perplexity', 'copilot', 'claude', 'facebook', 'instagram', 'tiktok', 'youtube', 'other', 'direct'];
+    public const SOURCES = ['google', 'google-ads', 'bing', 'chatgpt', 'gemini', 'perplexity', 'copilot', 'claude', 'facebook', 'instagram', 'tiktok', 'youtube', 'other', 'direct', 'app'];
 
     /** Ad click ids in the query, checked first, in this order. */
     private const CLICK_IDS = ['gclid' => 'google-ads', 'gbraid' => 'google-ads', 'wbraid' => 'google-ads', 'fbclid' => 'facebook', 'ttclid' => 'tiktok'];

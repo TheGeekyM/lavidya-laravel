@@ -137,7 +137,9 @@ On a page visit without a Lavidya ref, the middleware works out where the visito
 2. **`utm_source`**, by host or name: `chatgpt.com` or `openai` is `chatgpt`, `fb` is `facebook`, `ig` is `instagram`, and `google`, `bing`, `gemini`, `perplexity`, `copilot`, `claude`, `tiktok` and `youtube` are themselves. A `utm_source` it doesn't know falls through to the Referer.
 3. **The Referer's host**, matched against `sources`: `gemini.google.com` and `bard.google.com` are `gemini` (checked before Google), a Google search host (`google.com`, `www.google.com.eg`, …) is `google`, and so on for `bing.com`, `chatgpt.com`, `chat.openai.com`, `perplexity.ai`, `copilot.microsoft.com`, `claude.ai`, `facebook.com`, `instagram.com`, `tiktok.com`, `youtube.com` and `youtu.be`, with their subdomains (`m.facebook.com`, `l.instagram.com`, …). No Referer is `direct`, and any other host is `other`. A link from the site itself is not a new arrival: nothing is counted and the cookie is left as it is.
 
-The sources are `google`, `google-ads`, `bing`, `chatgpt`, `gemini`, `perplexity`, `copilot`, `claude`, `facebook`, `instagram`, `tiktok`, `youtube`, `other` and `direct`.
+The sources are `google`, `google-ads`, `bing`, `chatgpt`, `gemini`, `perplexity`, `copilot`, `claude`, `facebook`, `instagram`, `tiktok`, `youtube`, `other`, `direct` and `app`.
+
+`app` is never set from a visit. It is for orders placed in the shop's own mobile app: where the app's API saves an order, set `$order->lavidya_source = 'app';`. Lavidya then shows the app's orders and revenue each month as a row of their own.
 
 - **First touch.** The source is kept in the `lavidya_src` cookie for 30 days, only when the visitor has none yet. A later visit, from anywhere, never replaces it. Like the ref cookie, it is not encrypted, so API routes can read it.
 - **Visits.** One visit per source, visitor and day is counted in `lavidya_visits`, as ref `from:<source>`. A visit with a ref is its post's alone: it records no source.
